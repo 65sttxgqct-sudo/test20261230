@@ -1,6 +1,9 @@
 import json
 import os
 from http.server import BaseHTTPRequestHandler, HTTPServer
+from urllib.parse import urlsplit
+
+MAX_BODY_BYTES = 16 * 1024
 
 
 def validate_payload(payload):
@@ -26,20 +29,30 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    @property
+    def route_path(self):
+        return urlsplit(self.path).path
+
     def do_GET(self):
-        if self.path == "/health":
+        if self.route_path == "/health":
             self.send_json(200, {"status": "ok"})
         else:
             self.send_json(404, {"error": "not found"})
 
     def do_POST(self):
-        if self.path != "/infer":
+        if self.route_path != "/infer":
             self.send_json(404, {"error": "not found"})
             return
         try:
             length = int(self.headers.get("Content-Length", "0"))
         except ValueError:
             self.send_json(400, {"error": "invalid content-length"})
+            return
+        if length < 0:
+            self.send_json(400, {"error": "invalid content-length"})
+            return
+        if length > MAX_BODY_BYTES:
+            self.send_json(413, {"error": "payload too large"})
             return
         raw = self.rfile.read(length) if length > 0 else b""
         try:
